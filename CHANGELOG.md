@@ -1,5 +1,13 @@
 # @tktco/ziku
 
+## 2.2.2
+
+### Patch Changes
+
+- [#118](https://github.com/tktcorporation/ziku/pull/118) [`aa1a521`](https://github.com/tktcorporation/ziku/commit/aa1a521937a73c9bca1d62ee075d6d5e81548f73) Thanks [@tktcorporation](https://github.com/tktcorporation)! - GitHub への通信（GitHub API の呼び出しと、テンプレートの tarball ダウンロード）が環境変数のプロキシ設定（`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`）に従うようにした。Node の組み込み `fetch` はこれらを読まないため、外向きの通信をプロキシ経由に限る環境では、要求が届かずに失敗していた。GitHub の認証情報をプロキシが付ける環境では、プロキシを迂回した要求が未認証として扱われ、1 時間 60 回の上限に当たっていた。
+  
+  プロキシの値を URL として解釈できない（`127.0.0.1:3128` のようにスキームが無い等）ときは、不正な値を持つ変数を名指しした警告を 1 回出し、直接接続のまま続ける。GitHub API の呼び出しでプロキシが接続を断ったとき（407 / 403 / 502 等）は、ziku の不具合としてではなく、プロキシの認証や許可する宛先の見直しとして案内する。プロキシの環境変数が無い環境の挙動は変わらない。
+
 ## 2.2.1
 
 ### Patch Changes
