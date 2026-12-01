@@ -28,14 +28,24 @@ export type FetchProxySetup =
     };
 
 /**
+ * プロキシの URL として読める値か。undici が受け付ける http: / https: のスキームを持つかを見る。
+ * 警告で直すべき変数を名指しするためだけに使い、採否の判定は undici の constructor に任せる。
+ */
+function isProxyUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol } = new URL(value);
+  return protocol === "http:" || protocol === "https:";
+}
+
+/**
  * `fetch` が環境変数のプロキシ設定（`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`）に従うようにする。
  *
  * Node の組み込み `fetch` は、`NODE_USE_ENV_PROXY=1` を付けて起動しない限りこれらの
  * 環境変数を読まず、宛先へ直接つなぐ。ziku の GitHub への通信（自前の `fetch`、Octokit、
  * giget によるテンプレートの tarball ダウンロード）はすべてこの `fetch` を通る。外向きの通信を
  * プロキシ経由に限る環境では、要求はプロキシに届かずに失敗する。GitHub の認証情報をプロキシが
- * 付ける環境では、プロキシを迂回した要求が未認証として扱われ、1 時間 60 回の上限に当たる。`NODE_USE_ENV_PROXY` は起動前に
- * 設定する必要があり、ziku の中からは有効にできないので、ここで既定の接続先を差し替える。
+ * 付ける環境では、プロキシを迂回した要求が未認証として扱われ、1 時間 60 回の上限に当たる。
+ * `NODE_USE_ENV_PROXY` は起動前に設定する必要があり、ziku の中からは有効にできないので、ここで既定の接続先を差し替える。
  *
  * プロキシの環境変数が 1 つも無いときは undici を読み込まない。undici は読み込んだ時点で
  * 自身の既定の接続先を Node の共有の接続先として登録するため、読み込むだけで接続の挙動が
@@ -53,16 +63,6 @@ export type FetchProxySetup =
  * CLI の起動時に、最初の通信より前に 1 回だけ実行する。失敗しない（解釈できない値は
  * `Invalid` として返す）。
  */
-/**
- * プロキシの URL として読める値か。undici が受け付ける http: / https: のスキームを持つかを見る。
- * 警告で直すべき変数を名指しするためだけに使い、採否の判定は undici の constructor に任せる。
- */
-function isProxyUrl(value: string): boolean {
-  if (!URL.canParse(value)) return false;
-  const { protocol } = new URL(value);
-  return protocol === "http:" || protocol === "https:";
-}
-
 export function useEnvProxyForFetch(): Effect.Effect<FetchProxySetup> {
   const variables = PROXY_ENV_NAMES.filter((name) => (process.env[name] ?? "") !== "");
   if (variables.length === 0) return Effect.succeed({ _tag: "NotConfigured" });
