@@ -60,8 +60,12 @@ function createTunnelProxy(seen: string[]): Server {
       upstream.pipe(clientSocket);
       clientSocket.pipe(upstream);
     });
-    upstream.on("error", () => clientSocket.destroy());
-    clientSocket.on("error", () => upstream.destroy());
+    upstream.on("error", () => {
+      clientSocket.destroy();
+    });
+    clientSocket.on("error", () => {
+      upstream.destroy();
+    });
   });
   return proxy;
 }
