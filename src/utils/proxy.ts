@@ -19,7 +19,10 @@ export type FetchProxySetup =
   | { readonly _tag: "Installed"; readonly agent: Dispatcher }
   | {
       readonly _tag: "Invalid";
-      /** 値が設定されていた環境変数の名前。値は認証情報を含みうるので持たない。 */
+      /**
+       * 直す必要のある環境変数の名前。値は認証情報を含みうるので持たない。
+       * 個々の値が http(s) の URL として読めるかで絞り込み、絞り込めないときは値のある変数すべて。
+       */
       readonly variables: readonly string[];
       readonly detail: string;
     };
@@ -30,8 +33,8 @@ export type FetchProxySetup =
  * Node の組み込み `fetch` は、`NODE_USE_ENV_PROXY=1` を付けて起動しない限りこれらの
  * 環境変数を読まず、宛先へ直接つなぐ。ziku の GitHub への通信（自前の `fetch`、Octokit、
  * giget によるテンプレートの tarball ダウンロード）はすべてこの `fetch` を通る。外向きの通信を
- * プロキシ経由に限る環境では、要求はプロキシに届かずに失敗するか、プロキシを迂回して
- * GitHub に未認証として扱われ、1 時間 60 回の上限に当たる。`NODE_USE_ENV_PROXY` は起動前に
+ * プロキシ経由に限る環境では、要求はプロキシに届かずに失敗する。GitHub の認証情報をプロキシが
+ * 付ける環境では、プロキシを迂回した要求が未認証として扱われ、1 時間 60 回の上限に当たる。`NODE_USE_ENV_PROXY` は起動前に
  * 設定する必要があり、ziku の中からは有効にできないので、ここで既定の接続先を差し替える。
  *
  * プロキシの環境変数が 1 つも無いときは undici を読み込まない。undici は読み込んだ時点で
@@ -50,6 +53,16 @@ export type FetchProxySetup =
  * CLI の起動時に、最初の通信より前に 1 回だけ実行する。失敗しない（解釈できない値は
  * `Invalid` として返す）。
  */
+/**
+ * プロキシの URL として読める値か。undici が受け付ける http: / https: のスキームを持つかを見る。
+ * 警告で直すべき変数を名指しするためだけに使い、採否の判定は undici の constructor に任せる。
+ */
+function isProxyUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol } = new URL(value);
+  return protocol === "http:" || protocol === "https:";
+}
+
 export function useEnvProxyForFetch(): Effect.Effect<FetchProxySetup> {
   const variables = PROXY_ENV_NAMES.filter((name) => (process.env[name] ?? "") !== "");
   if (variables.length === 0) return Effect.succeed({ _tag: "NotConfigured" });
@@ -68,11 +81,13 @@ export function useEnvProxyForFetch(): Effect.Effect<FetchProxySetup> {
   }).pipe(
     Effect.catchAll((detail) =>
       Effect.sync((): FetchProxySetup => {
+        const malformed = variables.filter((name) => !isProxyUrl(process.env[name] ?? ""));
+        const named = malformed.length > 0 ? malformed : variables;
         log.warnToStderr(
-          `Ignoring the proxy settings in ${variables.join(", ")}: not a valid proxy URL (${detail}). ` +
+          `Ignoring the proxy settings in ${named.join(", ")}: not a valid proxy URL (${detail}). ` +
             "ziku continues with a direct connection. Set the value as a full URL such as http://host:port.",
         );
-        return { _tag: "Invalid", variables, detail };
+        return { _tag: "Invalid", variables: named, detail };
       }),
     ),
   );

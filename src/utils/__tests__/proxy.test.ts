@@ -159,6 +159,17 @@ describe("useEnvProxyForFetch", () => {
     expect(currentDispatchers()).toEqual(originalDispatchers);
   });
 
+  it("一部の変数だけが不正なら、警告はその変数だけを名指しする", async () => {
+    const warn = vi.spyOn(log, "warnToStderr").mockImplementation(() => {});
+    vi.stubEnv("HTTPS_PROXY", "127.0.0.1:3128");
+    vi.stubEnv("HTTP_PROXY", "http://127.0.0.1:3128");
+
+    const result = await setup();
+
+    expect(result).toMatchObject({ _tag: "Invalid", variables: ["HTTPS_PROXY"] });
+    expect(warn.mock.calls[0][0]).toContain("in HTTPS_PROXY:");
+  });
+
   it("HTTP_PROXY が設定されていれば fetch がプロキシを通る", async () => {
     const target = createTarget("from-target");
     const seen: string[] = [];
