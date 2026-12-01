@@ -326,8 +326,11 @@ function report(error: unknown): void {
  * process.exit(1) はこの 1 箇所のみ。
  */
 async function run(): Promise<void> {
-  useEnvProxyForFetch();
-  const exit = await Effect.runPromiseExit(Effect.promise(dispatch));
+  // プロキシの設定は最初の通信より前に済ませる。同じ Exit に載せ、undici を読み込めない
+  // ような想定外の失敗も下の report() に集める。
+  const exit = await Effect.runPromiseExit(
+    useEnvProxyForFetch().pipe(Effect.andThen(Effect.promise(dispatch))),
+  );
   if (Exit.isSuccess(exit)) return;
 
   report(Cause.squash(exit.cause));

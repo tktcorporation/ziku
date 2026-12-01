@@ -1239,6 +1239,52 @@ describe("GitHub API の失敗の分類", () => {
     expect(failure.hint).toContain("network connection");
   });
 
+  /**
+   * undici がプロキシの CONNECT 拒否を報告するときの例外チェーン。
+   * `fetch failed` → `Request was cancelled.` → `UND_ERR_ABORTED` の順に包まれる。
+   */
+  function proxyRejectedFetchError(status: number): TypeError {
+    const proxyMessage = `Proxy response (${status}) !== 200 when HTTP Tunneling`;
+    return Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("Request was cancelled."), {
+        cause: Object.assign(new Error(proxyMessage), {
+          name: "AbortError",
+          code: "UND_ERR_ABORTED",
+        }),
+      }),
+    });
+  }
+
+  it("fetch が直接投げたプロキシの拒否は、プロキシの応答を detail にして設定の見直しを案内する", async () => {
+    const failure = await failureOf(proxyRejectedFetchError(502));
+
+    expect(failure.reason).toEqual({
+      kind: "GitHubProxyRejected",
+      operation: "create a pull request",
+      status: 502,
+      detail: "Proxy response (502) !== 200 when HTTP Tunneling",
+    });
+    expect(failure.hint).toContain("proxy settings");
+  });
+
+  it("Octokit が status 500 に包んだプロキシの 407 は、プロキシの認証を案内する", async () => {
+    // Octokit は fetch の失敗を HttpError (status 500, "Request was cancelled.") に包み直す。
+    const wrapped = Object.assign(new Error("Request was cancelled."), {
+      status: 500,
+      cause: proxyRejectedFetchError(407),
+    });
+
+    const failure = await failureOf(wrapped);
+
+    expect(failure.reason).toEqual({
+      kind: "GitHubProxyRejected",
+      operation: "create a pull request",
+      status: 407,
+      detail: "Proxy response (407) !== 200 when HTTP Tunneling",
+    });
+    expect(failure.hint).toContain("requires authentication");
+  });
+
   it("GitHub の 5xx と素の例外は文言に潰さず、原因ごと投げ直す", async () => {
     const serverError = apiError(500, "Internal Server Error");
     expect(await pushFailingWith(serverError)).toBe(serverError);
