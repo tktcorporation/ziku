@@ -18,6 +18,7 @@ import { statusCommand } from "./commands/status";
 import { trackCommand } from "./commands/track";
 import { ZikuFailure, zikuFailure } from "./errors";
 import { intro, logUnexpectedError, logZikuError, pc } from "./ui/renderer";
+import { useEnvProxyForFetch } from "./utils/proxy";
 
 const main = defineCommand({
   meta: {
@@ -325,6 +326,7 @@ function report(error: unknown): void {
  * process.exit(1) はこの 1 箇所のみ。
  */
 async function run(): Promise<void> {
+  useEnvProxyForFetch();
   const exit = await Effect.runPromiseExit(Effect.promise(dispatch));
   if (Exit.isSuccess(exit)) return;
 
