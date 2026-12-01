@@ -324,7 +324,7 @@ export function describeFailure(reason: FailureReason): FailureDisplay {
       hint:
         r.status === 407
           ? "The proxy requires authentication. Include the credentials in the proxy URL (for example HTTPS_PROXY=http://user:password@host:port), then run the same command again."
-          : "Check the proxy settings (HTTPS_PROXY / HTTP_PROXY / NO_PROXY) and that the proxy allows connections to GitHub (api.github.com, codeload.github.com), then run the same command again.",
+          : "Check the proxy settings (HTTPS_PROXY / HTTP_PROXY / NO_PROXY) and that the proxy allows connections to the GitHub API (api.github.com), then run the same command again.",
     }))
     .with({ kind: "GitHubUnusableResponse" }, (r) => ({
       message: `GitHub returned a response ziku cannot use while trying to ${r.operation}: ${r.detail}`,

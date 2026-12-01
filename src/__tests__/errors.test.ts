@@ -153,7 +153,7 @@ const cases: FailureCases = {
       },
       message:
         "The proxy refused the connection to GitHub to create a pull request: Proxy response (403) !== 200 when HTTP Tunneling",
-      hint: /allows connections to GitHub/,
+      hint: /allows connections to the GitHub API/,
     },
   ],
   GitHubUnusableResponse: [
