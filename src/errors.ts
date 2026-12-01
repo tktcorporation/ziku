@@ -72,6 +72,19 @@ export type FailureReason =
    */
   | { readonly kind: "GitHubUnreachable"; readonly operation: string; readonly detail: string }
   /**
+   * 経由するプロキシ（`HTTPS_PROXY` 等）が GitHub への接続を断った。
+   *
+   * ネットワークは届いているので、直すのはプロキシの設定になる。407 はプロキシが認証を
+   * 求めている（認証情報を URL に含める）、それ以外は GitHub を宛先として許していない等で、
+   * `status` で案内を分ける。
+   */
+  | {
+      readonly kind: "GitHubProxyRejected";
+      readonly operation: string;
+      readonly status: number;
+      readonly detail: string;
+    }
+  /**
    * GitHub は応答したが、その内容をこちらが使えない。
    *
    * API の上限で本文が省かれた（Contents API の 1MB 制限など）、あるいは想定した形で
@@ -305,6 +318,13 @@ export function describeFailure(reason: FailureReason): FailureDisplay {
     .with({ kind: "GitHubUnreachable" }, (r) => ({
       message: `Cannot reach GitHub to ${r.operation}: ${r.detail}`,
       hint: "Check your network connection and any proxy settings, then run the same command again.",
+    }))
+    .with({ kind: "GitHubProxyRejected" }, (r) => ({
+      message: `The proxy refused the connection to GitHub to ${r.operation}: ${r.detail}`,
+      hint:
+        r.status === 407
+          ? "The proxy requires authentication. Include the credentials in the proxy URL (for example HTTPS_PROXY=http://user:password@host:port), then run the same command again."
+          : "Check the proxy settings (HTTPS_PROXY / HTTP_PROXY / NO_PROXY) and that the proxy allows connections to the GitHub API (api.github.com), then run the same command again.",
     }))
     .with({ kind: "GitHubUnusableResponse" }, (r) => ({
       message: `GitHub returned a response ziku cannot use while trying to ${r.operation}: ${r.detail}`,

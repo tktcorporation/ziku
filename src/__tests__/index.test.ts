@@ -45,6 +45,14 @@ vi.mock("../ui/renderer", () => ({
   withSpinner: (_label: string, fn: () => unknown) => fn(),
 }));
 
+// 起動時のプロキシ設定はこのテストの対象外（src/utils/__tests__/proxy.test.ts が扱う）。
+// 実行する機械に HTTPS_PROXY 等があると、本物は undici を動的に読み込むぶん dispatch が
+// 遅れ、`runCli` が待つ 1 タスクの間に終わらず次のテストへ結果が漏れる。
+vi.mock("../utils/proxy", async () => {
+  const { Effect } = await import("effect");
+  return { useEnvProxyForFetch: () => Effect.succeed({ _tag: "NotConfigured" }) };
+});
+
 import { logUnexpectedError, logZikuError } from "../ui/renderer";
 
 type Errors = typeof import("../errors");

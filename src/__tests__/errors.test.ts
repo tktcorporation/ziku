@@ -132,6 +132,30 @@ const cases: FailureCases = {
       hint: /network connection/,
     },
   ],
+  GitHubProxyRejected: [
+    {
+      reason: {
+        kind: "GitHubProxyRejected",
+        operation: "create a pull request",
+        status: 407,
+        detail: "Proxy response (407) !== 200 when HTTP Tunneling",
+      },
+      message:
+        "The proxy refused the connection to GitHub to create a pull request: Proxy response (407) !== 200 when HTTP Tunneling",
+      hint: /requires authentication/,
+    },
+    {
+      reason: {
+        kind: "GitHubProxyRejected",
+        operation: "create a pull request",
+        status: 403,
+        detail: "Proxy response (403) !== 200 when HTTP Tunneling",
+      },
+      message:
+        "The proxy refused the connection to GitHub to create a pull request: Proxy response (403) !== 200 when HTTP Tunneling",
+      hint: /allows connections to the GitHub API/,
+    },
+  ],
   GitHubUnusableResponse: [
     {
       reason: {

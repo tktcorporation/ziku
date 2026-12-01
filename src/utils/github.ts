@@ -122,6 +122,7 @@ function classified<A>(
             "PermissionDenied",
             "NotFound",
             "Unreachable",
+            "ProxyRejected",
           ),
         },
         (failure): never => {
@@ -1270,6 +1271,11 @@ type GitHubApiFailure =
   | { readonly _tag: "NotFound"; readonly detail: string }
   /** GitHub へ届かなかった (名前解決失敗・接続断・タイムアウト)。 */
   | { readonly _tag: "Unreachable"; readonly detail: string }
+  /**
+   * 経由するプロキシが GitHub への接続 (CONNECT) を断った。`status` はプロキシの応答
+   * ステータス。直すのはネットワークではなくプロキシの設定（認証・許可する宛先）になる。
+   */
+  | { readonly _tag: "ProxyRejected"; readonly status: number; readonly detail: string }
   /** 上のどれでもない。行動を書けないので、文言に潰さず原因ごと見せる側へ回す。 */
   | { readonly _tag: "Unclassified" };
 
@@ -1286,6 +1292,9 @@ type GitHubApiFailure =
  * 404 を分類するのは、宛先が上流から消えている状態をユーザーが直せるため。lock に控えた
  * 既定ブランチ名は引き直せないときの宛先になるので、上流でブランチが改名・削除されると
  * この形で届く。分類しないと「ziku のバグを報告してください」と案内することになる。
+ *
+ * プロキシが接続を断った失敗も、Octokit は status 500 に包み直す。ステータスでは見分けず、
+ * 例外チェーンに残るプロキシの応答から判定する（{@link proxyRejectionOf}）。
  */
 function classifyGitHubApiFailure(cause: unknown): GitHubApiFailure {
   const detail = cause instanceof Error ? cause.message : String(cause);
@@ -1299,9 +1308,11 @@ function classifyGitHubApiFailure(cause: unknown): GitHubApiFailure {
         ? { _tag: "RateLimited", resetAt: rateLimitResetOf(cause) }
         : { _tag: "PermissionDenied", detail },
     )
-    .otherwise((): GitHubApiFailure =>
-      isNetworkFailure(cause) ? { _tag: "Unreachable", detail } : { _tag: "Unclassified" },
-    );
+    .otherwise((): GitHubApiFailure => {
+      const proxyRejection = proxyRejectionOf(cause);
+      if (proxyRejection !== undefined) return { _tag: "ProxyRejected", ...proxyRejection };
+      return isNetworkFailure(cause) ? { _tag: "Unreachable", detail } : { _tag: "Unclassified" };
+    });
 }
 
 /**
@@ -1347,6 +1358,17 @@ function githubApiFailure(
     .with({ _tag: "Unreachable" }, (f) =>
       zikuFailure(
         { kind: "GitHubUnreachable", operation: context.operation, detail: f.detail },
+        options,
+      ),
+    )
+    .with({ _tag: "ProxyRejected" }, (f) =>
+      zikuFailure(
+        {
+          kind: "GitHubProxyRejected",
+          operation: context.operation,
+          status: f.status,
+          detail: f.detail,
+        },
         options,
       ),
     )
@@ -1597,7 +1619,11 @@ const NETWORK_ERROR_CODES: ReadonlySet<string> = new Set([
   "UND_ERR_SOCKET",
 ]);
 
-/** 例外チェーンを何段まで辿るか。fetch の失敗は Octokit と undici で 2 段包まれる。 */
+/**
+ * 例外チェーンを何段まで辿るか。接続断の errno は Octokit と undici に 2 段包まれ、
+ * プロキシが接続を断った応答は Octokit・`fetch failed`・`Request was cancelled.` の 3 段の
+ * 奥に載る。余裕を持たせて 5 段まで見る。
+ */
 const MAX_CAUSE_DEPTH = 5;
 
 /**
@@ -1608,13 +1634,48 @@ const MAX_CAUSE_DEPTH = 5;
  * だけ載る。
  */
 function isNetworkFailure(cause: unknown): boolean {
+  return causeChainOf(cause).some((error) => {
+    const code = propertyOf(error, "code");
+    return typeof code === "string" && NETWORK_ERROR_CODES.has(code);
+  });
+}
+
+/** 例外自身から {@link MAX_CAUSE_DEPTH} 段までの `cause` を、外側から順に並べる。 */
+function causeChainOf(cause: unknown): readonly unknown[] {
+  const chain: unknown[] = [];
   let current = cause;
-  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth++) {
-    const code = propertyOf(current, "code");
-    if (typeof code === "string" && NETWORK_ERROR_CODES.has(code)) return true;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current !== undefined; depth++) {
+    chain.push(current);
     current = propertyOf(current, "cause");
   }
-  return false;
+  return chain;
+}
+
+/**
+ * undici がプロキシの CONNECT への 200 以外の応答を報告するときのメッセージ。
+ * 例: `Proxy response (407) !== 200 when HTTP Tunneling`。
+ */
+const PROXY_RESPONSE_PATTERN = /^Proxy response \((\d+)\)/;
+
+/**
+ * 例外チェーンから、プロキシが GitHub への接続を断った応答を探す。
+ *
+ * undici はこの失敗を `code: "UND_ERR_ABORTED"` の例外で報告し、外側を
+ * `Request was cancelled.` → `fetch failed`（Octokit 経由ならさらに status 500 の
+ * `HttpError`）で包む。外側の文言は「中断された」ことしか言わないので、プロキシの
+ * ステータスを持つ最も内側のメッセージを `detail` として返す。
+ */
+function proxyRejectionOf(
+  cause: unknown,
+): { readonly status: number; readonly detail: string } | undefined {
+  for (const error of causeChainOf(cause)) {
+    if (propertyOf(error, "code") !== "UND_ERR_ABORTED") continue;
+    const message = propertyOf(error, "message");
+    if (typeof message !== "string") continue;
+    const matched = PROXY_RESPONSE_PATTERN.exec(message);
+    if (matched !== null) return { status: Number(matched[1]), detail: message };
+  }
+  return undefined;
 }
 
 /**
