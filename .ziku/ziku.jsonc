@@ -76,5 +76,10 @@
     ".cursor/rules/*.mdc",
     "scripts/generate-agent-adapters.ts",
     ".claude/guides/tools/cursor.md",
+    ".claude/skills/rethink-before-asking",
+    ".claude/skills/design-improvement",
+    ".claude/guides/tools/cloud-review.md",
+    ".codex/cloud-pr-feedback.cjs",
+    ".codex/create-reviewed-pr.cjs",
   ],
 }

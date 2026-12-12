@@ -38,6 +38,10 @@ interface RuntimeBinding {
   event: string;
   matcher?: string;
   loopLimit?: null;
+  /** Cursor は hook の異常終了・タイムアウトを既定で許可扱いにする。拒否に倒す hook だけ true にする */
+  failClosed?: boolean;
+  /** Claude Code も起動失敗・タイムアウトを既定で許可扱いにする。拒否に倒す hook だけ 'block' にする */
+  onFailure?: "block";
 }
 
 interface ManifestHook {
@@ -129,6 +133,7 @@ function buildClaudeHooks(hooks: ManifestHook[]): Record<string, unknown[]> {
           command: `bun "$CLAUDE_PROJECT_DIR"/.claude/hooks/run-or-skip-for-cursor.ts ${hook.script}`,
         };
         if (hook.statusMessage) entry.statusMessage = hook.statusMessage;
+        if (hook.claude.onFailure) entry.onFailure = hook.claude.onFailure;
         return entry;
       }),
     }));
@@ -148,11 +153,34 @@ function buildCursorHooks(hooks: ManifestHook[]): {
     };
     if (hook.cursor.matcher) entry.matcher = hook.cursor.matcher;
     if ("loopLimit" in hook.cursor) entry.loop_limit = hook.cursor.loopLimit;
+    if (hook.cursor.failClosed) entry.failClosed = true;
     list.push(entry);
     byEvent.set(hook.cursor.event, list);
   }
   return { version: 1, hooks: Object.fromEntries(byEvent) };
 }
+
+/**
+ * Codex の hook コマンドが `.codex/run-shared-hook.ts` を探す場所。Codex はセッションの作業場所
+ * （サブモジュールの中もありうる）でコマンドを実行するので、そこからスーパープロジェクトを
+ * 辿りきったいちばん外側のトップレベルを使う。`--show-toplevel` だけだとサブモジュールの
+ * トップレベルを指し、アダプターが見つからない。
+ *
+ * サブモジュールの linked worktree からは `--show-superproject-working-tree` が空を返す。そのときは
+ * 共通の git ディレクトリ（親の `.git/modules/<名前>`）に記録された作業ツリー（`core.worktree`）、
+ * つまりサブモジュールの本来の作業ツリーへ移ってからスーパープロジェクトを引く。通常のリポジトリの
+ * linked worktree では共通ディレクトリに作業ツリーの記録が無く同じ場所を指すので、そこで止まる。
+ */
+const CODEX_PROJECT_ROOT =
+  "$(d=$(git rev-parse --show-toplevel); " +
+  'while s=$(git -C "$d" rev-parse --show-superproject-working-tree); do ' +
+  'if [ -z "$s" ]; then ' +
+  'c=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir) && ' +
+  'm=$(git -C "$d" --git-dir="$c" rev-parse --show-toplevel) && [ "$m" != "$d" ] && ' +
+  's=$(git -C "$m" rev-parse --show-superproject-working-tree) || break; ' +
+  "fi; " +
+  '[ -n "$s" ] || break; d=$s; done; ' +
+  'printf %s "$d")';
 
 function buildCodexHooks(hooks: ManifestHook[]): {
   description: string;
@@ -174,7 +202,7 @@ function buildCodexHooks(hooks: ManifestHook[]): {
         hooks: group.map((hook) => {
           const entry: Record<string, string> = {
             type: "command",
-            command: `bun "$(git rev-parse --show-toplevel)/.codex/run-shared-hook.ts" ${hook.script}`,
+            command: `bun "${CODEX_PROJECT_ROOT}/.codex/run-shared-hook.ts" ${hook.script}`,
           };
           if (hook.statusMessage) entry.statusMessage = hook.statusMessage;
           return entry;
@@ -190,38 +218,63 @@ function buildCodexHooks(hooks: ManifestHook[]): {
   };
 }
 
-/** `.claude/rules/*.md` の paths frontmatter を読む。無ければ alwaysApply。 */
-function parseRulePaths(markdown: string): string[] | null {
-  if (!markdown.startsWith("---\n")) return null;
+/**
+ * `.claude/rules/*.md` の `paths` frontmatter を読む。キー自体が無ければ
+ * 空配列を返し、呼び出し側で alwaysApply: true として生成する。
+ *
+ * ここで `paths:` キーはあるのに抽出に失敗した場合は、黙って alwaysApply へ
+ * フォールバックしない。フォールバックすると、本来 `*.ts` などに絞っていた
+ * はずのルールが Cursor 側では repo 全体へ適用されるという、書いた本人が
+ * 気づけない形でスコープが緩む方向の事故になる。抽出できないと分かった時点で
+ * 生成自体を失敗させ、frontmatter の書式を直させる。
+ */
+function parseRulePaths(rulePath: string, markdown: string): string[] {
+  if (!markdown.startsWith("---\n")) return [];
   const end = markdown.indexOf("\n---\n", 4);
-  if (end === -1) return null;
+  if (end === -1) return [];
   const frontmatter = markdown.slice(4, end);
-  const inline = frontmatter.match(/^paths:\s*\[([^\]]*)\]/m);
+  if (!/^paths:/m.test(frontmatter)) return [];
+
+  const inline = frontmatter.match(/^paths:\s*\[([^\]]*)\]\s*$/m);
   if (inline) {
     return inline[1]
       .split(",")
       .map((part) => part.trim().replace(/^['"]|['"]$/g, ""))
       .filter(Boolean);
   }
-  if (/^paths:\s*$/m.test(frontmatter) || /^paths:\s*\n/m.test(frontmatter)) {
-    const lines = frontmatter.split("\n");
-    const start = lines.findIndex((line) => /^paths:\s*$/.test(line));
-    if (start === -1) return null;
-    const paths: string[] = [];
-    for (let i = start + 1; i < lines.length; i++) {
-      const match = lines[i].match(/^\s*-\s*['"]?([^'"]+)['"]?\s*$/);
-      if (!match) break;
-      paths.push(match[1]);
-    }
-    return paths.length > 0 ? paths : null;
+
+  const lines = frontmatter.split("\n");
+  const start = lines.findIndex((line) => /^paths:\s*$/.test(line));
+  if (start === -1)
+    throw new Error(
+      `${rulePath}: paths: の形式を解析できません（inline 配列 \`paths: [...]\` でも block リストでもありません）。`,
+    );
+
+  const paths: string[] = [];
+  let i = start + 1;
+  for (; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim() === "" || /^\s*#/.test(line)) continue;
+    const match = line.match(/^\s*-\s*(?:['"]([^'"]+)['"]|([^\s#]+))\s*(?:#.*)?$/);
+    if (!match) break;
+    const path = match[1] ?? match[2];
+    if (path === undefined) break;
+    paths.push(path);
   }
-  return null;
+  if (i < lines.length && /^\s*-/.test(lines[i]))
+    throw new Error(`${rulePath}: paths: block list の ${i + 1} 行目を解析できません: ${lines[i]}`);
+  if (paths.length === 0)
+    throw new Error(`${rulePath}: paths: block list から項目を 1 件も抽出できませんでした。`);
+  return paths;
 }
 
 function buildCursorRuleMdc(rulePath: string): { relativePath: string; content: string } {
   const rel = relative(repoRoot, rulePath).replaceAll("\\", "/");
-  const markdown = readFileSync(rulePath, "utf8");
-  const paths = parseRulePaths(markdown);
+  // core.autocrlf 有効な Windows チェックアウトでは frontmatter が `---\r\n` になり、
+  // 以降の LF 前提の判定（`---\n` 一致・行分割）がすべて素通りする。読み込み直後に
+  // 揃える。
+  const markdown = readFileSync(rulePath, "utf8").replaceAll("\r\n", "\n");
+  const paths = parseRulePaths(rulePath, markdown);
   const title =
     markdown
       .split("\n")
@@ -229,7 +282,7 @@ function buildCursorRuleMdc(rulePath: string): { relativePath: string; content: 
       ?.replace(/^#\s+/, "")
       .trim() ?? relative(join(repoRoot, ".claude/rules"), rulePath);
   const frontmatter =
-    paths && paths.length > 0
+    paths.length > 0
       ? [
           `---`,
           `description: ${yamlString(`${title} — from ${rel}`)}`,
