@@ -12,3 +12,7 @@ tools/agent-fleet/test/fixtures/claude-jobs/broken/state.json
 .devcontainer
 scripts/docs-lifecycle
 tools/agent-fleet
+
+# design-improvement スキルの評価用 fixture。整形の崩れも含めて評価の入力そのものなので、
+# テンプレートの内容のまま保つ（.oxlintrc.json の ignorePatterns と同じ理由）。
+.claude/skills/design-improvement/evals/fixtures

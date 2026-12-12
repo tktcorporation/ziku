@@ -114,6 +114,9 @@
     "tools/agent-fleet",
     // bun test ランナー専用（`bun:test` import・`import.meta.dir` 前提）で、
     // 同じ理由により root の type-check 対象外。
-    ".claude/skills/structured-doc-writing/scripts/docflow.test.ts"
+    ".claude/skills/structured-doc-writing/scripts/docflow.test.ts",
+    // design-improvement スキルの評価用 fixture。直すべき設計上の臭いをわざと含む
+    // 入力そのもの（any・static だけのクラス・リテラルの連結など）で、直す対象ではない。
+    ".claude/skills/design-improvement/evals/fixtures"
   ]
 }
