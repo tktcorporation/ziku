@@ -1,6 +1,6 @@
 # ziku — `.claude` 設定のテンプレート同期
 
-`npx ziku`（OSS: [`tktcorporation/ziku`](https://github.com/tktcorporation/ziku)）は、リポジトリの `.claude/` 配下の設定（skills / hooks / rules / guides など）を**テンプレートリポジトリと双方向に同期する CLI**。テンプレートリポジトリの owner/repo は `.ziku/lock.json` の `source` に記録されている。
+`npx ziku`（OSS: [`tktcorporation/ziku`](https://github.com/tktcorporation/ziku)）は、リポジトリの `.claude/` 配下の設定（skills / hooks / rules / guides など）を**テンプレートリポジトリと双方向に同期する CLI**。どのリポジトリがテンプレートかは `.ziku/lock.json` の `source` が持つ。
 
 ## なぜ使うのか
 
@@ -22,12 +22,14 @@
 | `npx ziku status`          | ローカルとテンプレートの差分を表示                                         |
 | `npx ziku pull`            | テンプレート側の更新を取り込む（auto-merge / コンフリクト解決あり）        |
 | `npx ziku push`            | track 済みファイルをテンプレートリポジトリへ反映（テンプレ側に PR が立つ） |
+| `npx ziku aggregate`       | このテンプレートを利用するリポジトリの未同期差分を一覧化（読み取り専用）   |
 
 ## 落とし穴
 
 - **wildcard include は直下のみ**: `.claude/hooks/*.ts` や `.claude/rules/*.md`、`.cursor/rules/*.mdc` はサブディレクトリにマッチしない。プロジェクト固有ファイル（テンプレに流したくないもの）は `hooks/project/` `rules/project/` / `.cursor/rules/project/` のようにサブディレクトリへ退避して同期対象から外す。
-- **Cursor / Codex アダプタも track する**: `.claude/hooks/manifest.json`・生成スクリプト・`.cursor/` / `.codex/` のアダプタは共有設定の一部。配線の手編集はせず `pnpm agent-adapters:generate` で揃える（手順は `.claude/guides/tools/cursor.md`）。
+- **Cursor / Codex アダプタも track する**: `.claude/hooks/manifest.json`・生成スクリプト・`.cursor/` / `.codex/` のアダプタは共有設定の一部。配線の手編集はせず `bun scripts/generate-agent-adapters.ts` で揃える（手順は `.claude/guides/tools/cursor.md`）。
 - **社内固有の呼称をテンプレに流さない**: push するファイルから社内限定の略語・呼称を排除し、架空例に置き換えてから push する（初見レビュアーに通じる状態を保つ）。
+- **`push` は `--files` を必ず付ける**: 指定しないと、`.ziku/ziku.jsonc` に足したそのリポジトリだけの `include` / `exclude` までテンプレートへ送られ、他のリポジトリへ配られる。
 - `pull` の auto-merge はローカルの差分を巻き込むことがある。push 前に `status` で差分を確認する。
 
 ## 典型ワークフロー
@@ -40,8 +42,14 @@ npx ziku track .claude/skills/<skill-name>
 npx ziku pull
 
 # ローカルの変更をテンプレへ反映（PR が立つ）
-npx ziku push
+npx ziku push --yes --files=<path[,path...]> -m "<PR title>"
 ```
+
+## 利用先の改善をテンプレートへ取り込む
+
+テンプレートリポジトリで `npx ziku aggregate --out=/tmp/ziku-aggregate.json` を実行し、報告された `pendingPush` と `conflicts` の実ファイルを利用先のリポジトリで確認する。集計は読み取り専用で、差分の採用や同期は行わない。既定では最近更新された候補を一部だけ調べるため、必要なら `--recent-days` と `--max-candidates` を指定する。
+
+`localOnly` は「テンプレートへそのままコピーしてよい」という意味ではない。テンプレートの現行版と利用先の内容を比較し、共通の動作だけをここで実装・検証する。特に `.claude/skills/` と `.claude/rules/` は、利用先固有の運用やホスト名が混ざっていないか確認する（`.claude/rules/template-sync-boundary.md`）。
 
 ## push の落とし穴（--files の厳密絞り・偽 conflict 回避）
 
@@ -70,7 +78,6 @@ npx ziku push --yes --files=<path[,path...]> -m "<PR title>"
 
 ```bash
 # テンプレ現行内容のハッシュを取得して baseHashes に記録する
-# <template-owner>/<template-repo> は .ziku/lock.json の source を参照する
 gh api repos/<template-owner>/<template-repo>/contents/<path> --jq .content | base64 -d | sha256sum
 ```
 

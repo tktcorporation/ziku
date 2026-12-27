@@ -5,10 +5,17 @@ tools/agent-fleet/test/fixtures/claude-jobs/broken/state.json
 
 # ziku でテンプレートから同期される独立ツール群。.oxlintrc.json の ignorePatterns と
 # 同じ理由（own tsconfig / bunfig を持つ独立サブプロジェクト）で、root の oxfmt
-# スタイルの対象からも外す。
-.claude/hooks
+# スタイルの対象からも外す。ルールやスキルの文書も、整形するとテンプレートとの差分になる。
+.claude
+.config
 .cursor
 .codex
+.ziku
+.herdr
+.mcp.json
+.github/labeler.yml
+.github/workflows/pull-request-metadata.yml
 .devcontainer
 scripts/docs-lifecycle
+scripts/generate-agent-adapters.ts
 tools/agent-fleet
