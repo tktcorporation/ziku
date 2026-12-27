@@ -112,15 +112,15 @@ Agent(設計担当): "差分: <diff>\n周辺コンテキスト: <Step1の要約>
 
 ```js
 export const meta = {
-  name: "pr-deep-review-fanout",
+  name: 'pr-deep-review-fanout',
   description:
-    "差分を周辺コンテキスト込みで仕様/正しさ/コード品質/設計の4レンズで深掘りレビューする",
-  phases: [{ title: "Context" }, { title: "Review" }, { title: "Verify" }],
+    '差分を周辺コンテキスト込みで仕様/正しさ/コード品質/設計の4レンズで深掘りレビューする',
+  phases: [{ title: 'Context' }, { title: 'Review' }, { title: 'Verify' }],
 };
 
 // args: { target: 'git diff origin/<default-branch>...HEAD の説明 or PR番号', intent: 'イシュー/PRの狙い(基準線)' }
 
-phase("Context");
+phase('Context');
 const context = await agent(
   `${args.target} の差分を対象に、以下を調べて構造化して返せ:\n` +
     `1. 変更されたシンボルごとの呼び出し元一覧(grep結果)\n` +
@@ -128,66 +128,66 @@ const context = await agent(
     `3. 対応するテストファイルの有無と内容\n` +
     `4. 変更した値が下流のどのモジュールで使われるか\n` +
     `生ファイル内容の丸ごと引用はせず、パスと要点だけ返すこと。`,
-  { phase: "Context", model: "sonnet" },
+  { phase: 'Context', model: 'sonnet' },
 );
 
 const LENSES = [
   {
-    key: "spec",
+    key: 'spec',
     prompt: `狙い: ${args.intent}\n\n差分と周辺コンテキスト:\n${context}\n\nこの差分が狙い通りに実装されているか、仕様面(要求充足・暗黙の仕様との整合)だけをレビューせよ。コードの正しさ・コード品質・設計は見なくてよい。`,
   },
   {
-    key: "correctness",
+    key: 'correctness',
     prompt: `差分と周辺コンテキスト:\n${context}\n\nコードの正しさ(バグ・契約整合・エラーハンドリング・テスト)だけをレビューせよ。呼び出し元の期待と食い違う変更がないか周辺コンテキストと突き合わせること。動作に影響しない純粋なスタイルの指摘は対象外。`,
   },
   {
-    key: "quality",
+    key: 'quality',
     prompt: `差分:\n${context}\n\nこの差分単体のコード品質(命名・制御フローの複雑さ・重複・抽象化の粒度・型設計)だけをレビューせよ。コメント・docstringの可読性は対象外(pr-first-reader-checkの担当)。既存コードとの整合性は見なくてよい。バグが無くマージ可能でも、可読性・複雑さの指摘は別立てで書くこと。`,
   },
   {
-    key: "design",
+    key: 'design',
     prompt: `差分と周辺コンテキスト:\n${context}\n\n全体設計(アーキテクチャ整合・類似実装との一貫性・取りこぼし)だけをレビューせよ。特に「同じ修正が必要な箇所が他にもあるのに一部しか直っていないか」を周辺コンテキストの類似実装リストと突き合わせて確認すること。`,
   },
 ];
 
 const FINDINGS_SCHEMA = {
-  type: "object",
+  type: 'object',
   properties: {
     findings: {
-      type: "array",
+      type: 'array',
       items: {
-        type: "object",
+        type: 'object',
         properties: {
-          file: { type: "string" },
-          line: { type: "number" },
-          summary: { type: "string" },
-          failure_scenario: { type: "string" },
-          severity: { type: "string", enum: ["Critical", "Important", "Minor"] },
+          file: { type: 'string' },
+          line: { type: 'number' },
+          summary: { type: 'string' },
+          failure_scenario: { type: 'string' },
+          severity: { type: 'string', enum: ['Critical', 'Important', 'Minor'] },
         },
-        required: ["file", "summary", "failure_scenario", "severity"],
+        required: ['file', 'summary', 'failure_scenario', 'severity'],
       },
     },
   },
-  required: ["findings"],
+  required: ['findings'],
 };
 
 const VERDICT_SCHEMA = {
-  type: "object",
+  type: 'object',
   properties: {
-    verdict: { type: "string", enum: ["CONFIRMED", "PLAUSIBLE", "REFUTED"] },
-    reason: { type: "string" },
+    verdict: { type: 'string', enum: ['CONFIRMED', 'PLAUSIBLE', 'REFUTED'] },
+    reason: { type: 'string' },
   },
-  required: ["verdict", "reason"],
+  required: ['verdict', 'reason'],
 };
 
-phase("Review");
+phase('Review');
 const reviewed = await pipeline(
   LENSES,
   (l) =>
     agent(l.prompt, {
       label: `review:${l.key}`,
-      phase: "Review",
-      model: "sonnet",
+      phase: 'Review',
+      model: 'sonnet',
       schema: FINDINGS_SCHEMA,
     }).then((r) => ({ lens: l.key, findings: r?.findings ?? [] })),
   // pipeline/parallel の内側では、グローバルな phase('Verify') ではなく
@@ -203,7 +203,7 @@ const reviewed = await pipeline(
             // 最終ジャッジなので、model を省略してメインセッションのモデルの継承を狙う
             // (subagent-model-policy.md の敵対的検証の最終ジャッジに該当する例外)。
             // 実際に動くモデルは /tasks で確認する。
-            { label: `verify:${f.file}`, phase: "Verify", schema: VERDICT_SCHEMA },
+            { label: `verify:${f.file}`, phase: 'Verify', schema: VERDICT_SCHEMA },
           ).then((v) => ({ ...f, lens: r.lens, verdict: v?.verdict, verdictReason: v?.reason })),
       ),
     ),
@@ -212,7 +212,7 @@ const reviewed = await pipeline(
 const confirmed = reviewed
   .flat()
   .filter(Boolean)
-  .filter((f) => f.verdict !== "REFUTED");
+  .filter((f) => f.verdict !== 'REFUTED');
 return { confirmed };
 ```
 

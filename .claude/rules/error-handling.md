@@ -1,16 +1,16 @@
 ---
 paths:
-  - "**/*.ts"
-  - "**/*.tsx"
-  - "**/*.js"
-  - "**/*.jsx"
-  - "**/*.py"
-  - "**/*.go"
-  - "**/*.rs"
-  - "**/*.rb"
-  - "**/*.java"
-  - "**/*.kt"
-  - "**/*.vue"
+  - '**/*.ts'
+  - '**/*.tsx'
+  - '**/*.js'
+  - '**/*.jsx'
+  - '**/*.py'
+  - '**/*.go'
+  - '**/*.rs'
+  - '**/*.rb'
+  - '**/*.java'
+  - '**/*.kt'
+  - '**/*.vue'
 ---
 
 # エラーハンドリングの設計
@@ -36,7 +36,8 @@ function getData(): Result<Data, Error>;
 
 // ✅ 理由ごとに分岐でき、増えたときは型が教える
 type GetDataError =
-  { type: "NOT_FOUND"; id: string } | { type: "VALIDATION_ERROR"; message: string };
+  | { type: 'NOT_FOUND'; id: string }
+  | { type: 'VALIDATION_ERROR'; message: string };
 function getData(): Result<Data, GetDataError>;
 ```
 
@@ -84,6 +85,8 @@ DB の読み取り・接続失敗、依存先の認証設定不備・想定外�
 | 捕捉した例外を分類せずそのまま自分のエラーにする      | 予期しないエラーが予期されたエラーに化ける             |
 
 ## 生の try-catch を書いてよいケース
+
+プロジェクト固有のルールや静的検査が try-catch を禁じているなら、この節ではなくそちらに従う。
 
 原則として、失敗しうる処理は結果型を返す仕組みで包む。生の try-catch を書くのは次のときだけ。
 

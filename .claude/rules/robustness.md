@@ -1,5 +1,5 @@
 ---
-paths: ["**/*.ts", "**/*.tsx"]
+paths: ['**/*.ts', '**/*.tsx']
 ---
 
 # 堅牢性の設計
@@ -22,10 +22,10 @@ interface State {
 
 // ✅ ありえない組み合わせが型レベルで排除される
 type State =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "success"; data: Data }
-  | { status: "error"; error: Error };
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'success'; data: Data }
+  | { status: 'error'; error: Error };
 ```
 
 ## 原則 2: 分岐は網羅性を型に担保させる

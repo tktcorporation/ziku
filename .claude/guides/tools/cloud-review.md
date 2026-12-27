@@ -2,14 +2,14 @@
 
 クラウドで PR を作る経路は、gh の REST がリポジトリに届くかで分かれる。どちらの環境かは `bun .claude/hooks/github-doctor.ts` で確かめる（gh の有無と認証、REST と GraphQL のどちらが通るか、勧める作成経路を示す）。
 
-- **gh の REST が届く**（GraphQL を拒否して `gh pr create` が失敗する環境を含む）：`bun .claude/hooks/create-pr.ts --title <題> --body-file <ファイル> [--draft]` で作る。Bash の `gh pr create` と同じ証跡（`.claude/rules/pr-self-review.md` の「仕組み」節）で判定し、作成の応答の head・base を照合する。終了コードと出力の形はスクリプト冒頭にある
-- **gh を使えず、GitHub コネクタを `functions.exec` から呼ぶ**：以下の `.codex/create-reviewed-pr.cjs` を使う
+- **gh の REST が届く**（GraphQL を拒否して `gh pr create` が失敗する環境を含む）：`bun .claude/hooks/create-pr.ts --title <題> --body-file <ファイル> [--draft]` で作る。Bash の `gh pr create` と同じ証跡（`.claude/rules/pr-self-review.md` の「仕組み」節）で判定し、作成の応答の head・base を照合する。積み重ねた PR（`--base` が別の PR のブランチ）は GitHub の stack にも登録する。終了コードと出力の形はスクリプト冒頭にある
+- **gh を使えず、GitHub コネクタを `functions.exec` から呼ぶ**：以下の `.codex/create-reviewed-pr.cjs` を使う。この経路は積み重ねた PR を stack に登録しないので、下から 1 本ずつマージする順を本人に示す
 
 `functions.exec` でツールを呼び出すクラウド環境では、リポジトリの `PreToolUse` フックが自動適用されるとは限らない。このラッパーは共有レビュー判定を実行してからGitHubコネクタを呼ぶ。チェックを単独実行した後、コネクタを直接呼ぶ手順にはしない。
 
 ## レビューを終えて記録する
 
-`.claude/skills/pr-review-loop/SKILL.md` に従い、独立レビュー、修正、コミット、再レビューを収束まで回す。Codex CLIが使えない場合の代替条件は `.claude/rules/pr-self-review.md` に従う。フックやラッパー自体がレビューを行うわけではない。
+`.claude/skills/pr-review-loop/SKILL.md` に従い、独立レビュー、修正、コミット、再レビューを収束まで回す。最終ラウンドもサブエージェントで行える。フックやラッパー自体がレビューを行うわけではない。
 
 最終レビューでは、取得した最新の既定ブランチとHEADをレビュアーへ明示する。結果をテキストファイルへ保存し、最終ラウンドの記録に添える。
 
@@ -21,10 +21,10 @@ default_branch="$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's@^or
 git fetch origin "$default_branch"
 git rev-parse HEAD "origin/$default_branch"
 # この2つのSHAの差分を独立レビュアーが確認した後に実行する。
-bun .claude/hooks/record-pr-review.ts 0 codex --base "origin/$default_branch" --evidence /tmp/final-review.txt
+bun .claude/hooks/record-pr-review.ts 0 --base "origin/$default_branch" --evidence /tmp/final-review.txt
 ```
 
-件数・`accepted`・`codex`（codex が使えない環境で代わりのレビュアーが行ったなら `fallback`）は実際の結果と既存ルールに従う。例の0を結果を確認せず記録しない。このラウンドで収束すると、記録用の CLI がそのHEADのSHAを収束の証跡として台帳（`claude/pr-review/attestations.jsonl`、`.claude/rules/pr-self-review.md` の「仕組み」節）に書く。`--evidence` で保存される証拠はbase/head、レポート本文とハッシュ、ラウンド記録のハッシュであり、独立実行を認証する署名ではない。
+件数・`accepted`・`codex`（`codex review` で行ったラウンドだけに付ける）は実際の結果と既存ルールに従う。例の0を結果を確認せず記録しない。このラウンドで収束すると、記録用の CLI がそのHEADのSHAを収束の証跡として台帳（`claude/pr-review/attestations.jsonl`、`.claude/rules/pr-self-review.md` の「仕組み」節）に書く。`--evidence` で保存される証拠はbase/head、レポート本文とハッシュ、ラウンド記録のハッシュであり、独立実行を認証する署名ではない。
 
 必要なテストを実行し、最新baseとの実マージ結果を確認する。収束を記録したHEADそのものを変更ブランチへpushしてから作成する。HEADやbaseが変わった場合は、新しい差分をレビューし直して証跡を記録する。
 
@@ -33,16 +33,16 @@ bun .claude/hooks/record-pr-review.ts 0 codex --base "origin/$default_branch" --
 以下の `cwd`・SHA・base ブランチ名・本文・コネクタ名は実際の作業対象に合わせる。`cwd` は head ブランチをチェックアウトし、対象リポジトリを origin に持つ作業ツリーにする。base は origin の既定ブランチ（origin の HEAD が指すブランチ）か、積み重ねた PR の下のブランチ（head の祖先で、既定ブランチに無いコミットを持つブランチ）にする（条件は `.claude/rules/pr-self-review.md` の「仕組み」節）。最終ラウンドの記録の `--base` は、PR の base にかかわらず既定ブランチ（`origin/<既定ブランチ>`）にする。証跡が覆うのは既定ブランチとの差分で、事前チェックはレビューの証拠の base を、リモートから読んだ origin の既定ブランチの先端と照合し、PR の base は別に base の条件で判定する。`expectedBase` には PR の base のブランチの SHA を渡す。積み重ねた PR の base は手元の履歴で判定するので、shallow な clone では先に `git fetch --unshallow origin` を実行する。BunがPATHに無い場合は、`bun` に確認済みの実行ファイルの絶対パスを渡す。ソースはレビューした作業ツリーから読み込む。
 
 ```javascript
-const cwd = "/workspace/repository/worktree";
+const cwd = '/workspace/repository/worktree';
 const source = await tools.exec_command({
-  cmd: "cat .codex/create-reviewed-pr.cjs",
+  cmd: 'cat .codex/create-reviewed-pr.cjs',
   workdir: cwd,
   max_output_tokens: 12000,
 });
 if (source.exit_code !== 0 || source.session_id !== undefined)
-  throw new Error("Cannot load PR harness");
+  throw new Error('Cannot load PR harness');
 const module = { exports: null };
-new Function("module", source.output)(module);
+new Function('module', source.output)(module);
 const result = await module.exports(
   {
     exec: tools.exec_command,
@@ -51,16 +51,16 @@ const result = await module.exports(
   },
   {
     cwd,
-    bun: "bun",
-    expectedHead: "REVIEWED_HEAD_SHA",
-    expectedBase: "PR_BASE_SHA",
+    bun: 'bun',
+    expectedHead: 'REVIEWED_HEAD_SHA',
+    expectedBase: 'PR_BASE_SHA',
     request: {
-      repository_full_name: "owner/repository",
-      head: "feature-branch",
-      base: "DEFAULT_BRANCH",
+      repository_full_name: 'owner/repository',
+      head: 'feature-branch',
+      base: 'DEFAULT_BRANCH',
       draft: true,
-      title: "変更内容",
-      body: "背景・解決内容・検証結果",
+      title: '変更内容',
+      body: '背景・解決内容・検証結果',
     },
   },
 );
@@ -84,16 +84,16 @@ GitHub コネクタが利用可能な場合、レビュー前の観測と push �
 ホストがリポジトリの PreToolUse フックを発火させる場合、この `git push` にも `require-pr-feedback-review.ts` が走り、`gh` で指摘を取り直そうとする。`gh` が使えないとフックは指摘を取得できず、push を止めずに警告して通す（`.claude/rules/ci-workflow.md` の「push 後: レビューコメントに対応する」）。同じ判定はラッパーが済ませているので、`mode: 'push'` のゲートは許可した時点でブランチと HEAD に紐づく 120 秒限りの許可（`.rounds.external.cloud-push.json`、`cloud-push-grant.ts`）を残す。フックは `gh` で取得できないときに限ってこの許可を確認し、ブランチと HEAD が一致して期限内なら警告を出さずに 1 回だけ通して許可を消す。`gh` が使える環境では許可を見ず、`gh` の結果で判定する。許可はレビュー記録と同じく自己申告の記録である。
 
 ```javascript
-const sourceTree = "/workspace/repository/.claude/worktrees/reviewed-tooling";
-const cwd = "/workspace/repository/.claude/worktrees/target-pr";
+const sourceTree = '/workspace/repository/.claude/worktrees/reviewed-tooling';
+const cwd = '/workspace/repository/.claude/worktrees/target-pr';
 const source = await tools.exec_command({
-  cmd: "cat .codex/cloud-pr-feedback.cjs",
+  cmd: 'cat .codex/cloud-pr-feedback.cjs',
   workdir: sourceTree,
 });
 if (source.exit_code !== 0 || source.session_id !== undefined)
-  throw new Error("Cannot load reviewed feedback harness");
+  throw new Error('Cannot load reviewed feedback harness');
 const module = { exports: null };
-new Function("module", source.output)(module);
+new Function('module', source.output)(module);
 const result = await module.exports(
   {
     exec: tools.exec_command,
@@ -106,14 +106,14 @@ const result = await module.exports(
   {
     cwd,
     sourceTree,
-    bun: "/path/to/bun",
-    repository: "owner/repository",
-    branch: "existing-pr-branch",
+    bun: '/path/to/bun',
+    repository: 'owner/repository',
+    branch: 'existing-pr-branch',
     prNumber: 123,
-    mode: "observe", // レビュー前。push 直前だけ 'push' にする
+    mode: 'observe', // レビュー前。push 直前だけ 'push' にする
   },
 );
 text(result);
 ```
 
-`observed` は観測時刻、PR head、指摘の総数と直近 8 件までの ID を返す。全 ID は従来の履歴に保存され、同じ ID の再観測ではラウンドの基準線が進まない。異なる HEAD への指摘が 3 回目に達したら、既存ルールどおり原因を診断し、`rethink-before-asking` スキルで見直しの記録を作り、結論が ask ならユーザーが選んだ方針を得てから、proceed なら推奨案へ方針を変えてから、`mode: 'consult'` と `consultationNote: '<診断と方針>'`、`deliberation: '<記録ファイルの絶対パス>'` を渡す。このモードも最新の指摘を取得し、相談回数・メモ・見直しの記録を検証して記録する。結論が ask の記録では、回答前に使わない。`pushed-verified` の場合だけ返却された `finalHead` を remote commit として報告する。push が実行中のままならセッション ID を確認し、remote の状態が分かるまで再実行しない。この手順は新しいラッパー自身の PR 作成前レビューを免除しない。コードが未マージなら、その独立 PR のレビュー済みコミットから実行する。記録は独立した認証署名ではなく、コネクタから同じ呼び出し内で取得したデータの検証結果である。コネクタの権限や GitHub 側の設定は変更しない。
+`observed` は観測時刻、PR head、指摘の総数と直近 8 件までの ID を返す。全 ID は従来の履歴に保存され、同じ ID の再観測ではラウンドの基準線が進まない。`outsiders` は、リポジトリの関係者でも設定済みのレビュー bot でもない人の指摘（直近 8 件。総数は `outsiderCount`）で、直さず返信もせず本人に伝える（`.claude/rules/ci-workflow.md` の「だれの指摘に対応するか」）。異なる HEAD への指摘が 3 回目に達したら、既存ルールどおり原因を診断し、`rethink-before-asking` スキルで見直しの記録を作り、結論が ask ならユーザーが選んだ方針を得てから、proceed なら推奨案へ方針を変えてから、`mode: 'consult'` と `consultationNote: '<診断と方針>'`、`deliberation: '<記録ファイルの絶対パス>'` を渡す。このモードも最新の指摘を取得し、相談回数・メモ・見直しの記録を検証して記録する。結論が ask の記録では、回答前に使わない。`pushed-verified` の場合だけ返却された `finalHead` を remote commit として報告する。push が実行中のままならセッション ID を確認し、remote の状態が分かるまで再実行しない。この手順は新しいラッパー自身の PR 作成前レビューを免除しない。コードが未マージなら、その独立 PR のレビュー済みコミットから実行する。記録は独立した認証署名ではなく、コネクタから同じ呼び出し内で取得したデータの検証結果である。コネクタの権限や GitHub 側の設定は変更しない。

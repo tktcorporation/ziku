@@ -93,6 +93,8 @@ bun "$CLAUDE_PROJECT_DIR"/.claude/hooks/deliberation.ts check <記録ファイ�
 bun "$CLAUDE_PROJECT_DIR"/.claude/hooks/deliberation.ts render <記録ファイル>   # 本人に送る文
 ```
 
+`.claude/hooks/deliberation.ts` が無いリポジトリでは、検査と記録のコマンドを飛ばし、`example.json` の項目がすべて埋まっているかを自分で確かめて、同じ内容を文にする。
+
 検査で落ちたら、指摘された箇所を埋め直す（前例が 1 件しかない、構造で消す案がない、独立の見直しをしていない、進められない条件なのに proceed にした、など）。
 
 `render` の出力を、ユーザーへの質問（ask）または報告（proceed）の本文にする。チャットの書き方の決まりがあるときは、出力をその形に合わせて整えてよいが、案・前例・推奨・残るリスクは落とさない。

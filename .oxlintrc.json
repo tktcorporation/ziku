@@ -111,6 +111,7 @@
     ".codex",
     ".devcontainer",
     "scripts/docs-lifecycle",
+    "scripts/generate-agent-adapters.ts",
     "tools/agent-fleet",
     // bun test ランナー専用（`bun:test` import・`import.meta.dir` 前提）で、
     // 同じ理由により root の type-check 対象外。

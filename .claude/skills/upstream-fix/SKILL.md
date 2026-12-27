@@ -37,7 +37,7 @@ description: |
 ```ts
 // 症状: 複数の画面・ログ・通知に "undefined 様" が出る
 // 末端パッチ（各所に散らばる）— これを増やすほど原因から遠ざかる
-const label = `${user.displayName ?? "ゲスト"} 様`;
+const label = `${user.displayName ?? 'ゲスト'} 様`;
 
 // 原因: displayName を組む上流の 1 箇所が string | undefined のまま下流に流している。
 //       → Phase 3 で「上流で 1 度だけ正しい形にする」設計に直す。

@@ -1,11 +1,11 @@
 ---
 paths:
-  - "**/CLAUDE.md"
-  - "AGENTS.md"
-  - ".claude/rules/**"
-  - ".claude/skills/**"
-  - ".claude/hooks/**"
-  - ".cursor/rules/**"
+  - '**/CLAUDE.md'
+  - 'AGENTS.md'
+  - '.claude/rules/**'
+  - '.claude/skills/**'
+  - '.claude/hooks/**'
+  - '.cursor/rules/**'
 ---
 
 # ルールは文章より仕組みで守らせる
